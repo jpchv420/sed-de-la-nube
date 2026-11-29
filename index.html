@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>La sed de la nube · Agua de los centros de datos de Google</title>
+  <meta name="description" content="Visualización interactiva: el agua que consumieron en 2025 los diez campus de centros de datos de Google con mayor consumo.">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/p5.js/1.9.4/p5.min.js"></script>
+  <style>
+    :root{
+      --bg:#0b1526; --panel:#13203a; --panel2:#182847; --line:#2b3d5f;
+      --text:#ffffff; --muted:#a9b8d0; --accent:#6cc4ff;
+      --c-mo:#3b8fd9; --c-sur:#f0643a; --c-oeste:#2cc4a0; --c-eu:#9a72d0;
+      --card-w:390px;
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
+      font-family:"Inter","Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+      overflow:hidden}
+    button{font:inherit;color:inherit;cursor:pointer}
+    .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+    #app{display:flex;height:100vh;width:100vw}
+    #stage{position:relative;flex:1;min-width:0;overflow:hidden;
+      background:radial-gradient(1200px 700px at 70% 0%,#13264a 0%,var(--bg) 60%)}
+    #holder{position:absolute;inset:0;overflow:auto}
+    #holder canvas{display:block}
+
+    /* ---------- encabezado ---------- */
+    #top{position:absolute;left:28px;top:20px;right:392px;z-index:5;pointer-events:none}
+    #top > *{pointer-events:auto}
+    #top h1{margin:0;font-size:clamp(24px,3.1vw,38px);font-weight:800;letter-spacing:-.02em;line-height:1.05}
+    #top h1 span{color:var(--accent)}
+    #top p.sub{margin:6px 0 12px;color:var(--muted);font-size:clamp(13px,1.2vw,15.5px);max-width:620px;line-height:1.4}
+    nav{display:flex;flex-wrap:wrap;gap:8px}
+    .btn{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:13.5px;
+      transition:background .2s,border-color .2s,transform .15s}
+    .btn:hover{background:rgba(108,196,255,.16);border-color:var(--accent)}
+    .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+    .btn[aria-pressed="true"],.btn.on{background:rgba(108,196,255,.2);border-color:var(--accent)}
+    .btn.ghost{background:transparent;color:var(--muted)}
+
+    /* ---------- filtro ---------- */
+    #filters{margin-top:10px;display:none;flex-direction:column;gap:8px}
+    #filters.show{display:flex}
+    #chips{display:flex;flex-wrap:wrap;gap:8px}
+    .chip{display:inline-flex;align-items:center;gap:8px}
+    .chip i{width:11px;height:11px;border-radius:50%;display:inline-block}
+    #filterInfo{font-size:13px;color:var(--muted);min-height:18px}
+    #filterInfo b{color:#fff}
+
+    /* ---------- leyenda (arriba a la derecha) ---------- */
+    #legend{position:absolute;right:20px;top:18px;width:340px;z-index:6;background:rgba(19,32,58,.94);
+      border:1px solid var(--line);border-radius:14px;padding:12px 14px 12px;font-size:13px;line-height:1.38;
+      box-shadow:0 10px 30px rgba(0,0,0,.35);backdrop-filter:blur(6px)}
+    #legend h2{margin:0;font-size:14.5px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+    #legend h2 button{background:none;border:0;color:var(--muted);font-size:12.5px;padding:2px 4px}
+    #legendBody{margin-top:10px}
+    #legend.collapsed #legendBody{display:none}
+    .lg{display:flex;gap:11px;align-items:flex-start;margin-bottom:9px}
+    .lg svg{flex:none;margin-top:1px}
+    .colors{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px;margin:2px 0 10px}
+    .colors span{display:flex;align-items:center;gap:7px;font-size:12px;white-space:nowrap}
+    .colors i{width:11px;height:11px;border-radius:50%;flex:none}
+    .legend-note{color:var(--muted);font-size:12px;font-style:italic;border-top:1px solid var(--line);padding-top:8px;margin-top:2px}
+    #legend.pulse{animation:pulse .9s ease 1}
+    @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(108,196,255,.7)}100%{box-shadow:0 0 0 18px rgba(108,196,255,0)}}
+
+    #hint{position:absolute;left:0;right:0;text-align:center;bottom:10px;color:var(--muted);font-size:12.5px;z-index:4;pointer-events:none}
+
+    /* ---------- portada ---------- */
+    #portada{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;
+      text-align:center;padding:0 24px 9vh;pointer-events:none;transition:opacity .7s ease,visibility .7s}
+    #portada.hide{opacity:0;visibility:hidden}
+    #portada h1{margin:0;font-size:clamp(40px,8vw,96px);font-weight:800;letter-spacing:-.035em;line-height:1}
+    #portada h1 span{color:var(--accent)}
+    #portada p{max-width:660px;margin:16px 0 26px;color:#d7e2f3;font-size:clamp(15px,1.7vw,19px);line-height:1.5}
+    #btnStart{pointer-events:auto;background:var(--accent);color:#05101f;border:0;border-radius:999px;padding:14px 34px;
+      font-weight:700;font-size:17px;transition:transform .18s,box-shadow .18s;box-shadow:0 8px 28px rgba(108,196,255,.35)}
+    #btnStart:hover{transform:translateY(-2px) scale(1.03)}
+    #btnStart:focus-visible{outline:3px solid #fff;outline-offset:3px}
+    #portada small{margin-top:22px;color:var(--muted);font-size:12.5px}
+
+    /* ---------- conclusión ---------- */
+    #conclusion{position:absolute;inset:0;z-index:30;background:rgba(7,14,28,.92);backdrop-filter:blur(5px);display:none;overflow:auto;padding:5vh 24px}
+    #conclusion.show{display:block;animation:fade .35s ease}
+    @keyframes fade{from{opacity:0}to{opacity:1}}
+    .doc{max-width:860px;margin:0 auto;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:30px 34px 34px;position:relative}
+    .doc h2{margin:0 0 4px;font-size:30px;letter-spacing:-.02em}
+    .doc h3{margin:26px 0 8px;font-size:16px;color:var(--accent);text-transform:uppercase;letter-spacing:.08em}
+    .doc p,.doc li{color:#dbe5f4;line-height:1.6;font-size:15.5px}
+    .doc ul,.doc ol{padding-left:20px;margin:8px 0}
+    .doc .close{position:absolute;right:16px;top:14px}
+    .bars{display:grid;gap:8px;margin:12px 0}
+    .bars div{display:grid;grid-template-columns:190px 1fr 90px;align-items:center;gap:10px;font-size:13.5px}
+    .bars .track{background:rgba(255,255,255,.07);border-radius:6px;height:14px;overflow:hidden}
+    .bars .fill{height:100%;border-radius:6px}
+    .refs p{padding-left:28px;text-indent:-28px;font-size:14px;margin:8px 0}
+    .refs a{color:var(--accent);word-break:break-all}
+
+    /* ---------- tarjeta lateral ---------- */
+    #card{width:0;flex:none;overflow:hidden;background:var(--panel);border-left:1px solid var(--line);
+      transition:width .38s cubic-bezier(.2,.8,.2,1);position:relative;z-index:40}
+    #app.open #card{width:var(--card-w)}
+    #cardInner{width:var(--card-w);height:100%;overflow:auto;padding:26px 26px 30px}
+    #card .close{position:absolute;right:14px;top:12px;z-index:2}
+    #cardDrop{height:132px;display:flex;align-items:flex-end}
+    #card h2{margin:12px 0 2px;font-size:26px;letter-spacing:-.02em;line-height:1.1}
+    #card .place{color:var(--muted);font-size:14.5px;margin-bottom:10px}
+    .tag{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:13px}
+    .tag i{width:10px;height:10px;border-radius:50%}
+    .big{margin:20px 0 2px;font-size:46px;font-weight:800;letter-spacing:-.03em;line-height:1}
+    .big small{font-size:16px;font-weight:600;color:var(--muted);letter-spacing:0;margin-left:4px}
+    .rows{margin:18px 0 0;border-top:1px solid var(--line)}
+    .rows div{display:flex;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14.5px}
+    .rows div span:first-child{color:var(--muted)}
+    .rows div span:last-child{text-align:right;font-weight:600}
+    .def{margin-top:18px;background:var(--panel2);border-radius:12px;padding:12px 14px;font-size:13.5px;line-height:1.5;color:#cbd8ee}
+    .def b{color:#fff}
+
+    @media (max-width:900px){
+      #top{right:16px;left:16px}
+      #legend{top:auto;bottom:14px;right:12px;left:12px;width:auto;max-height:46%;overflow:auto}
+      #hint{display:none}
+      #card{position:absolute;left:0;right:0;bottom:0;width:100%!important;height:0;transition:height .35s ease;border-left:0;border-top:1px solid var(--line)}
+      #app.open #card{height:62%}
+      #cardInner{width:100%}
+      .bars div{grid-template-columns:100px 1fr 70px}
+    }
+    @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+  </style>
+</head>
+<body>
+<div id="app">
+  <section id="stage" aria-label="Visualización: agua consumida por centros de datos de Google">
+    <div id="holder"></div>
+
+    <header id="top" hidden>
+      <h1>La sed de la <span>nube</span></h1>
+      <p class="sub">Agua consumida en 2025 por los diez campus de Google con mayor consumo, en millones de litros. Detrás de cada gota hay una cuenca y hogares reales.</p>
+      <nav aria-label="Exploración">
+        <button class="btn" id="btnLegend" aria-pressed="true">Leyendas</button>
+        <button class="btn" id="btnFilter" aria-pressed="false">Filtrar por región</button>
+        <button class="btn" id="btnConc">Conclusión y fuentes</button>
+        <button class="btn ghost" id="btnReplay" title="Repetir la animación de entrada">↻ Repetir animación</button>
+        <button class="btn ghost" id="btnHome">← Portada</button>
+      </nav>
+      <div id="filters">
+        <div id="chips" role="group" aria-label="Filtrar por región"></div>
+        <div id="filterInfo" aria-live="polite"></div>
+      </div>
+    </header>
+
+    <aside id="legend" hidden aria-label="Leyenda">
+      <h2>Cómo leer este gráfico <button id="legendToggle" aria-expanded="true">Ocultar ▴</button></h2>
+      <div id="legendBody">
+        <div class="lg">
+          <svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true"><defs><clipPath id="lc"><path d="M13 1 C13.6 11 24 17 24 25 C24 31 20 33 13 33 C6 33 2 31 2 25 C2 17 12.4 11 13 1Z"/></clipPath></defs><g clip-path="url(#lc)"><rect width="26" height="34" fill="#a9b8d0"/><g stroke="#13203a" stroke-width="1.6"><path d="M0 14H26M0 20H26M0 26H26"/></g></g></svg>
+          <div>Una gota = un campus de centros de datos de Google.</div>
+        </div>
+        <div class="lg">
+          <svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true"><path d="M13 3V31M13 3L8 9M13 3L18 9M13 31L8 25M13 31L18 25" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <div><b>Altura = agua consumida en 2025.</b> El ancho es fijo: el doble de altura es el doble de agua. Regla: <span id="lgFactor">0.0981</span> px por millón de litros.</div>
+        </div>
+        <div class="lg">
+          <svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true"><rect x="3" y="4" width="20" height="26" rx="5" fill="#a9b8d0"/><path d="M3 12H23M3 21H23" stroke="#13203a" stroke-width="2"/></svg>
+          <div>Cada franja = <b>250 millones de litros</b>. Cuenta las franjas para comparar.</div>
+        </div>
+        <div style="margin:0 0 4px"><b>Color = región</b></div>
+        <div class="colors">
+          <span><i style="background:var(--c-mo)"></i>Medio Oeste de EE. UU.</span>
+          <span><i style="background:var(--c-sur)"></i>Sur de EE. UU.</span>
+          <span><i style="background:var(--c-oeste)"></i>Oeste de EE. UU.</span>
+          <span><i style="background:var(--c-eu)"></i>Europa</span>
+        </div>
+        <div class="lg">
+          <svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true"><path d="M13 4L3 15H7V29H19V15H23Z" fill="#fff"/></svg>
+          <div><b>≈ hogares:</b> familias de EE. UU. que podrían abastecerse con el consumo diario del campus (300 galones al día por hogar).</div>
+        </div>
+        <div class="legend-note">La cifra sobre cada gota son millones de litros.</div>
+      </div>
+    </aside>
+
+    <div id="hint" hidden>Pasa el cursor sobre una gota · Haz clic para ver el detalle · Esc para cerrar</div>
+
+    <div id="portada">
+      <h1>La sed de la <span>nube</span></h1>
+      <p>Diez campus de Google concentran cerca del 65&nbsp;% del agua que consumen sus centros de datos. Cada gota de esta pieza es uno de ellos.</p>
+      <button id="btnStart">Comenzar</button>
+      <small>Visualización de Datos · Módulo 4 · Juan Pablo Chavarría Verástegui</small>
+    </div>
+
+    <div id="conclusion" role="dialog" aria-modal="true" aria-label="Conclusión y fuentes"></div>
+    <ul class="sr-only" id="srData" aria-label="Datos de la visualización"></ul>
+  </section>
+
+  <aside id="card" aria-label="Detalle del campus" aria-hidden="true">
+    <button class="btn close" id="btnCloseCard" aria-label="Cerrar tarjeta">Cerrar ✕</button>
+    <div id="cardInner"></div>
+  </aside>
+</div>
+<script src="sketch.js"></script>
+</body>
+</html>
