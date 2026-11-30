@@ -53,6 +53,8 @@ let scene = 'portada';  // 'portada' | 'viz'
 let animStart = 0;
 let filter = 'all';
 let hovered = -1, selected = -1;
+let viewMode = 'ranking';   // 'ranking' | 'nubes'
+let cloudsT = 0, groups = [];
 let S = 1, X0 = 0, BASEY = 0;     // escala uniforme, origen x, línea base
 let rain = [], cloud = [];
 const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -205,64 +207,80 @@ function paintDrop(ctx, cx, by, w, h, unit, color, brightness, alpha, glow) {
 //  PORTADA: una nube de la que cae lluvia de gotas-servidor
 // =====================================================================
 function initCloud() {
-  cloud = [[-230, 24, 62], [-160, -10, 84], [-70, -38, 100], [40, -52, 112], [140, -28, 92], [215, 10, 70],
-           [-110, 30, 70], [0, 26, 82], [110, 28, 72]];
+  // nube plana y tenue (siluetas de círculos superpuestos)
+  cloud = [[-200, 22, 56], [-130, -8, 74], [-45, -30, 88], [50, -40, 96], [135, -16, 78], [200, 14, 58],
+           [-90, 26, 62], [10, 24, 70], [100, 26, 62]];
   rain = [];
-  const cols = Object.values(REGION_COLORS);
-  for (let k = 0; k < 34; k++) rain.push(newDrop(cols, true));
 }
-function newDrop(cols, anywhere) {
-  const w = random(9, 17);
-  return {
-    x: random(-250, 250), y: anywhere ? random(0, 1) : 0, w, h: w * random(2.4, 3.6),
-    v: random(0.10, 0.22), color: random(cols)
-  };
+// una gota por campus (10), con el color de su región, cayendo despacio
+function ensureRain() {
+  if (rain.length || !rows.length) return;
+  rows.forEach((d, k) => {
+    rain.push({ x: -190 + k * 42, y: (k * 0.37) % 1, w: 11, h: 11 * (2.6 + 0.9 * (d.ml / 5095)), v: 0.045 + 0.012 * (k % 3), color: d.color });
+  });
 }
 
 function drawPortada() {
+  ensureRain();
   const ctx = drawingContext;
-  const cx = width / 2, cy = height * 0.24;
-  const tt = millis() / 1000;
-  const sc = constrain(width / 1000, 0.55, 1.2);
-  const cols = Object.values(REGION_COLORS);
+  const cx = width / 2, cy = height * 0.25;
+  const sc = constrain(width / 1000, 0.6, 1.15);
 
-  // lluvia (detrás de la nube y del texto)
+  // nube: un solo tono plano, muy tenue
+  ctx.save();
+  ctx.fillStyle = 'rgba(180,198,226,0.075)';
+  ctx.beginPath();
+  for (const c of cloud) { const px = cx + c[0] * sc, py = cy + c[1] * sc, r = c[2] * sc; ctx.moveTo(px + r, py); ctx.arc(px, py, r, 0, TWO_PI); }
+  ctx.fill();
+  ctx.restore();
+
+  // lluvia lenta
   for (const d of rain) {
     d.y += (reduceMotion ? 0 : d.v * deltaTime / 1000);
-    if (d.y > 1) Object.assign(d, newDrop(cols, false));
-    const yy = cy + 60 * sc + d.y * (height - cy - 60 * sc);
-    const a = Math.min(1, d.y * 6) * (1 - Math.pow(d.y, 2.2)) * 0.9;
-    paintDrop(ctx, cx + d.x * sc * 1.5, yy, d.w * sc, d.h * sc, d.h * sc / 4.2, d.color, 0.2, a, 0);
+    if (d.y > 1) d.y = 0;
+    const yy = cy + 70 * sc + d.y * (height * 0.55 - cy);
+    const a = Math.min(1, d.y * 8) * (1 - Math.pow(d.y, 2)) * 0.55;
+    paintDrop(ctx, cx + d.x * sc * 1.4, yy, d.w * sc, d.h * sc, d.h * sc / 4.2, d.color, 0, a, 0);
   }
-  // nube (círculos suaves superpuestos)
-  ctx.save();
-  for (const c of cloud) {
-    const px = cx + (c[0] + Math.sin(tt * 0.4 + c[0]) * 6) * sc, py = cy + c[1] * sc, r = c[2] * sc;
-    const g = ctx.createRadialGradient(px, py, r * 0.1, px, py, r);
-    g.addColorStop(0, 'rgba(190,210,240,0.34)');
-    g.addColorStop(1, 'rgba(190,210,240,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath(); ctx.arc(px, py, r, 0, TWO_PI); ctx.fill();
-  }
-  ctx.restore();
 }
 
 // =====================================================================
 //  VISUALIZACIÓN PRINCIPAL
 // =====================================================================
-const LABEL_H = 178;   // espacio bajo la línea base para rótulos
+const LABEL_H = 196;   // espacio bajo la línea base para rótulos
 const TOP_H = 230;     // espacio arriba para título, navegación y cifras
 
 function layout() {
-  const totalW = 10 * PITCH - GAP;
+  const totalW = 10 * PITCH - GAP + (viewMode === 'nubes' ? 3 * GROUP_GAP : 0);
   const topEl = $('top');
-  const topH = topEl.hidden ? TOP_H : Math.max(TOP_H - 40, topEl.offsetHeight + 20) + 40;   // se adapta si se abre el filtro
-  S = Math.min(1, (width - 60) / totalW, (height - LABEL_H - topH) / 500);
+  const topH = topEl.hidden ? TOP_H : Math.max(TOP_H - 40, topEl.offsetHeight + 20) + 40;
+  const extra = viewMode === 'nubes' ? 62 : 0;   // espacio para los rótulos de las nubes   // se adapta si se abre el filtro
+  S = Math.min(1, (width - 60) / totalW, (height - LABEL_H - topH - extra) / 500);
   S = Math.max(S, 0.72);   // por debajo de esto los rótulos se encimarían: el lienzo se desplaza
   X0 = (width - totalW * S) / 2 + (DROP_W * S) / 2;
   BASEY = height - LABEL_H;
 }
-const dropX = (i) => X0 + i * PITCH * S;
+const GROUP_GAP = 86;
+// posición objetivo de cada gota según la vista
+function targets() {
+  if (viewMode === 'ranking') { groups = []; return rows.map((_, i) => X0 + i * PITCH * S); }
+  const tot = {};
+  rows.forEach(d => (tot[d.region] = (tot[d.region] || 0) + d.ml));
+  const regs = Object.keys(tot).sort((a, b) => tot[b] - tot[a]);
+  const n = rows.length, totalW = (n * PITCH - GAP + (regs.length - 1) * GROUP_GAP) * S;
+  let x = (width - totalW) / 2 + (DROP_W * S) / 2;
+  const out = new Array(n);
+  groups = [];
+  regs.forEach((r, gi) => {
+    const idx = rows.filter(d => d.region === r).map(d => d.i);
+    const g = { region: r, idx, total: tot[r] };
+    idx.forEach(i => { out[i] = x; x += PITCH * S; });
+    x += GROUP_GAP * S - 0;
+    groups.push(g);
+  });
+  return out;
+}
+const dropX = (i) => (rows[i].cx == null ? X0 + i * PITCH * S : rows[i].cx);
 const inFilter = (d) => filter === 'all' || d.region === filter;
 const ease = (t) => 1 - Math.pow(1 - t, 3);
 
@@ -270,6 +288,9 @@ function drawViz() {
   const ctx = drawingContext;
   layout();
   const elapsed = millis() - animStart;
+  const tg = targets();
+  rows.forEach((d, i) => { d.cx = d.cx == null ? tg[i] : d.cx + (tg[i] - d.cx) * (reduceMotion ? 1 : 0.14); });
+  cloudsT += ((viewMode === 'nubes' ? 1 : 0) - cloudsT) * 0.1;
 
   // crecimiento animado desde la base
   rows.forEach((d, i) => {
@@ -300,7 +321,8 @@ function drawViz() {
 
   // línea base
   stroke(205, 216, 235, 150); strokeWeight(1.2);
-  line(X0 - DROP_W * S, BASEY, X0 + 9 * PITCH * S + DROP_W * S, BASEY);
+  line(40, BASEY, width - 40, BASEY);
+  if (cloudsT > 0.02) drawGroupClouds();
   noStroke();
 
   // gotas (la resaltada se dibuja al final para quedar encima)
@@ -320,6 +342,42 @@ function drawViz() {
 
   // rótulos
   rows.forEach((d, i) => drawLabels(d, i));
+}
+
+// Vista «por nubes»: cada región es un cúmulo que agrupa sus campus.
+// Solo agrupa: la altura de cada gota sigue siendo Altura_Barra_PX × escala.
+function drawGroupClouds() {
+  const ctx = drawingContext;
+  if (!groups.length) return;
+  const total = rows.reduce((s, d) => s + d.ml, 0);
+  for (const g of groups) {
+    const col = REGION_COLORS[g.region];
+    const xs = g.idx.map(i => dropX(i));
+    const hs = g.idx.map(i => rows[i].h * S * rows[i].t);
+    const [r, gg, b] = hexToRgb(col);
+    ctx.save();
+    ctx.globalAlpha = cloudsT;
+    const grad = ctx.createLinearGradient(0, BASEY - Math.max(...hs) - 60, 0, BASEY);
+    grad.addColorStop(0, `rgba(${r},${gg},${b},0.04)`);
+    grad.addColorStop(1, `rgba(${r},${gg},${b},0.22)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    g.idx.forEach((_, k) => {            // una «colina» redondeada sobre cada gota; juntas forman el cúmulo
+      const ax = PITCH * S * 0.95, ah = hs[k] + 34 * S;
+      ctx.moveTo(xs[k] + ax, BASEY);
+      ctx.ellipse(xs[k], BASEY, ax, ah, 0, 0, Math.PI, true);
+    });
+    ctx.rect(xs[0] - PITCH * S * 0.95, BASEY - 6, xs[xs.length - 1] - xs[0] + PITCH * S * 1.9, 6);
+    ctx.fill();
+    ctx.restore();
+
+    // rótulo de la nube
+    const cxm = (xs[0] + xs[xs.length - 1]) / 2;
+    const top = BASEY - Math.max(...hs) - 34 * S;
+    const ly = top - 48;
+    label(REGION_SHORT[g.region] === 'Europa' ? 'Europa' : g.region, cxm, ly, 800, 15, rgbaCss(col, 0.3, cloudsT));
+    label(`${g.idx.length} campus · ${fmt(g.total)} M L · ${fmt(100 * g.total / total, 1)} %`, cxm, ly + 17, 500, 12, `rgba(169,184,208,${cloudsT})`);
+  }
 }
 
 function isMouseOnCanvas() {
@@ -351,13 +409,13 @@ function drawLabels(d, i) {
   label(fmt(d.ml), x, BASEY - d.h * S * d.t * sc - 12, 800, constrain(13 + 7 * S, 16, 20), rgbaCss(d.color, 0.22, a));
 
   // nombre y lugar
-  let y = BASEY + 26;
-  for (const ln of wrapText(d.name, maxW, 700, fs)) { label(ln, x, y, 700, fs, `rgba(255,255,255,${a})`); y += fs + 3; }
-  y += 1;
-  for (const ln of wrapText(d.place, maxW, 400, fs - 1.5)) { label(ln, x, y, 400, fs - 1.5, `rgba(169,184,208,${a})`); y += fs; }
+  let y = BASEY + 40;
+  for (const ln of wrapText(d.name, maxW, 700, fs)) { label(ln, x, y, 700, fs, `rgba(255,255,255,${a})`); y += fs + 4; }
+  y += 4;
+  for (const ln of wrapText(d.place, maxW, 400, fs - 1.5)) { label(ln, x, y, 400, fs - 1.5, `rgba(169,184,208,${a})`); y += fs + 2; }
 
   // hogares equivalentes
-  const hy = BASEY + 122;
+  const hy = BASEY + 148;
   label('≈ ' + fmt(d.hog), x, hy, 800, fs + 1, rgbaCss(d.color, 0.22, a));
   label('hogares', x, hy + fs, 500, fs - 2, rgbaCss(d.color, 0.22, a));
 }
@@ -544,6 +602,14 @@ function bindUI() {
   $('btnHome').addEventListener('click', goHome);
   $('btnReplay').addEventListener('click', () => { closeCard(); animStart = millis(); });
   $('btnConc').addEventListener('click', openConclusion);
+  $('btnView').addEventListener('click', () => {
+    viewMode = viewMode === 'ranking' ? 'nubes' : 'ranking';
+    $('btnView').setAttribute('aria-pressed', viewMode === 'nubes');
+    $('btnView').textContent = viewMode === 'nubes' ? '↕ Ver por ranking' : '☁ Ver por nubes';
+    $('hint').textContent = viewMode === 'nubes'
+      ? 'Cada nube agrupa los campus de una región · Pasa el cursor · Haz clic para el detalle'
+      : 'Pasa el cursor sobre una gota · Haz clic para ver el detalle · Esc para cerrar';
+  });
   $('btnCloseCard').addEventListener('click', closeCard);
 
   const setLegend = setLegendOpen;
